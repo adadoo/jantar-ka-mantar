@@ -207,6 +207,8 @@ def captcha_loop(label, deadline):
                 img = captcha_png(); push(wrong=1, img=img)
                 box.set_text('')
             else:
+                global T0
+                T0 = time.time()
                 log('Letters accepted.')
                 return True
         time.sleep(0.25)
@@ -261,6 +263,11 @@ def main():
 
 
 PARTNERS = ['Janardan', 'Shammy']
+T0 = 0.0   # when the letters were accepted; each later step logs its time since then
+
+
+def step(msg):
+    log(f'{msg} (+{time.time() - T0:.1f} s)')
 
 
 def players():
@@ -296,9 +303,23 @@ def member_cells():
     return out
 
 
+def form_state():
+    """One screen read: (player names on the form, centre of the SAVE button or None)."""
+    names, save = [], None
+    for n in ET.fromstring(d.dump_hierarchy()).iter('node'):
+        rid = n.get('resource-id')
+        if rid == RID('tee_player_tvName'):
+            names.append(n.get('text') or '')
+        elif rid == RID('tee_booking_user_save_button'):
+            save = _bounds(n)
+    return names, save
+
+
 def add_partners():
     tap('tee_booking_member_add_button', wait=5)
+    step('Booking form open, Add members tapped')
     el('player_table_view_cell_check', wait=8)
+    step('Favourites list showing')
     cells = member_cells()
     for name in PARTNERS:
         hit = [(t, c) for t, c in cells.items() if name.lower() in t.lower()]
@@ -307,32 +328,31 @@ def add_partners():
         title, (checked, xy) = hit[0]
         if not checked:
             d.click(*xy)
-    cells = member_cells()
-    for name in PARTNERS:
-        hit = [(t, c[0]) for t, c in cells.items() if name.lower() in t.lower()]
-        if hit:
-            log(f'Picked {hit[0][0].split()[0]}.' if hit[0][1] else f'Could not tick {name}.')
+    step('Ticked ' + ' and '.join(PARTNERS))
     tap('score_card_add_member', wait=3)
-    el('tee_booking_user_save_button', wait=5)
-    got = players()
-    for _ in range(20):                 # wait for the list to show all three (up to 2 s)
-        if len(got) >= 3:
+    got, save = [], None
+    for _ in range(40):                 # one screen read each time, until all three show (about 4 s at most)
+        try:
+            got, save = form_state()
+        except Exception:
+            pass
+        if len(got) >= 3 and save:
             break
-        time.sleep(0.1); got = players()
-    log('Players now: ' + ', '.join(got))
-    return got
+        time.sleep(0.05)
+    step('Players now: ' + ', '.join(got))
+    return got, save
 
 
 def book_form(label):
-    got = add_partners()
+    got, save = add_partners()
     if len(got) < 3:
         push(phase='error', msg='Could not add Janardan and Shammy. Finish in your phone app now.'); return
     if MODE == 'test':
         log('Test run: players added; stopping before SAVE. Nothing booked.')
         push(phase='done', msg='Test finished: 3 players on the form, stopped before SAVE. Nothing was booked.')
         return
-    tap('tee_booking_user_save_button')
-    log('SAVE pressed. Waiting for the club...')
+    d.click(*save) if save else tap('tee_booking_user_save_button')
+    step('SAVE pressed. Waiting for the club...')
     time.sleep(3)
     dump('after-save')
     said = screen_text()
