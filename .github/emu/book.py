@@ -125,8 +125,9 @@ def start_app():
     d.app_start(PKG)
     time.sleep(3)
     for _ in range(20):
-        if d(resourceId='com.android.permissioncontroller:id/permission_deny_button').exists:
-            d(resourceId='com.android.permissioncontroller:id/permission_deny_button').click()
+        deny = d(resourceIdMatches=r'com\.android\.permissioncontroller:id/permission_deny.*button')   # "Don't allow" (either version of the pop-up)
+        if deny.exists:
+            deny.click()
         if d(resourceIdMatches='.*aerr_wait').exists:
             d(resourceIdMatches='.*aerr_wait').click()
         if el('ic_tee_time'):
