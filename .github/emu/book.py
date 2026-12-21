@@ -166,6 +166,13 @@ def open_day(golf):
                 d(resourceId=RID('date_Scroll')).swipe(way); time.sleep(0.5)
             except Exception:
                 break
+        try:                            # small swipes can miss: jump to the very start of the strip (test dates)
+            d(resourceId=RID('date_Scroll')).fling.horiz.toBeginning(max_swipes=5); time.sleep(0.5)
+        except Exception:
+            pass
+        cards = d(resourceId=RID('date'), text=day)
+        if cards.exists:
+            cards.click(); return True
     return False
 
 
