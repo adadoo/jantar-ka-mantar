@@ -50,6 +50,15 @@ const send = (res, code, body, type = 'text/plain') => {
   res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'Referrer-Policy': 'no-referrer' });
   res.end(body);
 };
+// A short device label from the browser type only (no names or addresses), e.g. "iPhone Safari", "Mac Chrome".
+const device = req => {
+  const ua = String(req.headers['user-agent'] || '');
+  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Macintosh|Mac OS X/.test(ua) ? 'Mac'
+    : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : 'other device';
+  const br = /EdgA?\//.test(ua) ? 'Edge' : /SamsungBrowser/.test(ua) ? 'Samsung' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /FxiOS|Firefox\//.test(ua) ? 'Firefox'
+    : /Safari\//.test(ua) ? 'Safari' : 'browser';
+  return `${os} ${br}`;
+};
 const body = async req => { let b = ''; for await (const c of req) { b += c; if (b.length > 2e6) break; } return b; };
 
 const viewer = fs.readFileSync(new URL('./viewer.html', import.meta.url), 'utf8');
@@ -88,10 +97,10 @@ http.createServer(async (req, res) => {
     if (u.pathname === '/captcha.png') return emu.img ? send(res, 200, emu.img, 'image/png') : send(res, 404, 'none');
     if (u.pathname === '/act' && req.method === 'POST') {
       const a = JSON.parse(await body(req) || '{}');
-      if (a.t === 'captcha' && typeof a.s === 'string' && a.s.length <= 12 && emu.phase === 'captcha') { setCmd({ t: 'captcha', s: a.s, at: Date.now() }); note(`Letters typed (${a.s.length}).`); }
-      else if (a.t === 'newcap' && emu.phase === 'captcha') { setCmd({ t: 'newcap', at: Date.now() }); note('New CAPTCHA asked.'); }
-      else if (a.t === 'seen' && emu.phase === 'captcha') note('CAPTCHA picture showing on your phone.');   // timing only
-      else if (a.t === 'first' && emu.phase === 'captcha') note('First letter typed.');
+      if (a.t === 'captcha' && typeof a.s === 'string' && a.s.length <= 12 && emu.phase === 'captcha') { setCmd({ t: 'captcha', s: a.s, at: Date.now() }); note(`Letters typed (${a.s.length}) on ${device(req)}.`); }
+      else if (a.t === 'newcap' && emu.phase === 'captcha') { setCmd({ t: 'newcap', at: Date.now() }); note(`New CAPTCHA asked on ${device(req)}.`); }
+      else if (a.t === 'seen' && emu.phase === 'captcha') note(`CAPTCHA picture showing on ${device(req)}.`);   // timing only
+      else if (a.t === 'first' && emu.phase === 'captcha') note(`First letter typed on ${device(req)}.`);
       return send(res, 200, 'ok');
     }
     // ---- for the emulator (signed) ----
