@@ -125,8 +125,9 @@ def start_app():
     d.app_start(PKG)
     time.sleep(3)
     for _ in range(20):
-        if d(resourceId='com.android.permissioncontroller:id/permission_deny_button').exists:
-            d(resourceId='com.android.permissioncontroller:id/permission_deny_button').click()
+        deny = d(resourceIdMatches=r'com\.android\.permissioncontroller:id/permission_deny.*button')   # "Don't allow" (either version of the pop-up)
+        if deny.exists:
+            deny.click()
         if d(resourceIdMatches='.*aerr_wait').exists:
             d(resourceIdMatches='.*aerr_wait').click()
         if el('ic_tee_time'):
@@ -157,12 +158,12 @@ def open_day(golf):
         tap('ic_tee_time', wait=10)
         if not el('date_Scroll', wait=10):
             continue
-        for _ in range(3):
+        for way in ('left', 'right', 'right', 'right', 'right'):   # later dates first; earlier ones (tests) by scrolling back
             cards = d(resourceId=RID('date'), text=day)
             if cards.exists:
                 cards.click(); return True
             try:
-                d(resourceId=RID('date_Scroll')).swipe('left'); time.sleep(0.5)
+                d(resourceId=RID('date_Scroll')).swipe(way); time.sleep(0.5)
             except Exception:
                 break
     return False
