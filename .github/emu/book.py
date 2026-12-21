@@ -166,8 +166,10 @@ def open_day(golf):
                 d(resourceId=RID('date_Scroll')).swipe(way); time.sleep(0.5)
             except Exception:
                 break
-        try:                            # small swipes can miss: jump to the very start of the strip (test dates)
-            d(resourceId=RID('date_Scroll')).fling.horiz.toBeginning(max_swipes=5); time.sleep(0.5)
+        try:                            # small swipes can miss: drag the strip hard to its start (test dates)
+            b = d(resourceId=RID('date_Scroll')).info['bounds']; y = (b['top'] + b['bottom']) // 2
+            for _ in range(3):
+                d.swipe(b['left'] + 60, y, b['right'] - 30, y, 0.1); time.sleep(0.4)
         except Exception:
             pass
         cards = d(resourceId=RID('date'), text=day)
@@ -239,12 +241,18 @@ def refresh_test(golf, n):
     for _ in range(n):
         open_day(golf); time.sleep(0.4); rows()
     old = (time.time() - t) / n
-    t = time.time()
+    t = time.time(); tab = card = load = 0
+    refresh_day(day)   # learns the tab spot
     for _ in range(n):
-        refresh_day(day); t0 = time.time()
-        while not fast_rows()[1] and time.time() - t0 < 1.5:
+        a = time.time(); d.click(*TAB_XY)
+        b = time.time(); c = d(resourceId=RID('date'), text=day); c.wait(timeout=3); c.click()
+        e = time.time()
+        while not fast_rows()[1] and time.time() - e < 1.5:
             pass
+        tab += b - a; card += e - b; load += time.time() - e
     new = (time.time() - t) / n
+    log(f'Quick round split: tab tap {tab / n:.2f} s, find and tap the day {card / n:.2f} s, '
+        f'until the screen shows the answer {load / n:.2f} s', push_too=False)
     log(f'Refresh test on {golf}: old round {old:.2f} s, quick round {new:.2f} s ({n} rounds each)', push_too=False)
 
 
