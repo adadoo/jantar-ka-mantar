@@ -166,6 +166,13 @@ def open_day(golf):
                 d(resourceId=RID('date_Scroll')).swipe(way); time.sleep(0.5)
             except Exception:
                 break
+        try:                            # small swipes can miss: jump to the very start of the strip (test dates)
+            d(resourceId=RID('date_Scroll')).fling.horiz.toBeginning(max_swipes=5); time.sleep(0.5)
+        except Exception:
+            pass
+        cards = d(resourceId=RID('date'), text=day)
+        if cards.exists:
+            cards.click(); return True
     return False
 
 
@@ -201,9 +208,16 @@ def since_sessions(msg):
     log(f'{msg} (+{time.time() - TS:.1f} s after sessions)', push_too=False)
 
 
+_cap_box = {}   # where the CAPTCHA picture sits on screen; it doesn't move, so it is read once
+
+
 def captcha_png():
-    img = d.screenshot()          # PIL image
-    b = d(resourceId=RID('imageView1')).info['bounds']
+    if not _cap_box:   # first time: find the picture's place while the screen is being grabbed
+        t = threading.Thread(target=lambda: _cap_box.update(d(resourceId=RID('imageView1')).info['bounds'])); t.start()
+        img = d.screenshot(); t.join()
+    else:
+        img = d.screenshot()          # PIL image
+    b = _cap_box
     crop = img.crop((b['left'], b['top'], b['right'], b['bottom']))
     buf = io.BytesIO(); crop.save(buf, 'PNG')
     return base64.b64encode(buf.getvalue()).decode()
@@ -237,12 +251,19 @@ def captcha_loop(label, deadline):
             box = d(resourceId=RID('txt_captch'))
             box.set_text(c['s'])
             d.press('enter')
-            if not d(resourceId=RID('txt_captch')).wait_gone(timeout=3):   # gone = accepted
+            # Accepted = the booking form's "Add members" button appears: tap it the moment it does.
+            add = d(resourceId=RID('tee_booking_member_add_button'))
+            if add.wait(timeout=3):
+                global T0, ADD_TAPPED
+                T0 = time.time()
+                add.click(); ADD_TAPPED = True
+                log('Letters accepted, Add members tapped.')
+                return True
+            if d(resourceId=RID('txt_captch')).exists:
                 log('The app did not accept the letters.')
                 img = captcha_png(); push(wrong=1, img=img)
                 box.set_text('')
             else:
-                global T0
                 T0 = time.time()
                 log('Letters accepted.')   # the 'booking' push that follows clears the page's command
                 return True
@@ -358,19 +379,33 @@ def form_state(compressed=True):
     return names, save
 
 
+ADD_TAPPED = False
+# Where Janardan's and Shammy's tick boxes sit in the favourites list ("x,y;x,y", set in run.env).
+# With it the ticks are tapped straight away; without it the screen is read first (and the spots are logged).
+FAV_XY = [tuple(map(int, p.split(','))) for p in os.environ.get('FAV_XY', '').split(';') if p.strip()]
+
+
 def add_partners():
-    tap('tee_booking_member_add_button', wait=5)
-    step('Booking form open, Add members tapped')
+    if not ADD_TAPPED:
+        tap('tee_booking_member_add_button', wait=5)
+        step('Booking form open, Add members tapped')
     el('player_table_view_cell_check', wait=8)
     step('Favourites list showing')
-    cells = member_cells()
-    for name in PARTNERS:
-        hit = [(t, c) for t, c in cells.items() if name.lower() in t.lower()]
-        if not hit:
-            log(f'{name} is not in the favourites list.'); continue
-        title, (checked, xy) = hit[0]
-        if not checked:
+    if len(FAV_XY) == len(PARTNERS):
+        for xy in FAV_XY:
             d.click(*xy)
+    else:
+        cells = member_cells()
+        spots = []
+        for name in PARTNERS:
+            hit = [(t, c) for t, c in cells.items() if name.lower() in t.lower()]
+            if not hit:
+                log(f'{name} is not in the favourites list.'); continue
+            title, (checked, xy) = hit[0]
+            spots.append(xy)
+            if not checked:
+                d.click(*xy)
+        log('Favourite spots: FAV_XY=' + ';'.join(f'{x},{y}' for x, y in spots), push_too=False)
     step('Ticked ' + ' and '.join(PARTNERS))
     tap('score_card_add_member', wait=3)
     got, save = [], None
