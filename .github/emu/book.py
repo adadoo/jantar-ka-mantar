@@ -158,12 +158,12 @@ def open_day(golf):
         tap('ic_tee_time', wait=10)
         if not el('date_Scroll', wait=10):
             continue
-        for _ in range(3):
+        for way in ('left', 'right', 'right', 'right', 'right'):   # later dates first; earlier ones (tests) by scrolling back
             cards = d(resourceId=RID('date'), text=day)
             if cards.exists:
                 cards.click(); return True
             try:
-                d(resourceId=RID('date_Scroll')).swipe('left'); time.sleep(0.5)
+                d(resourceId=RID('date_Scroll')).swipe(way); time.sleep(0.5)
             except Exception:
                 break
     return False
