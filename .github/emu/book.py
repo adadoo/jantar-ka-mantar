@@ -191,6 +191,63 @@ def rows():
     return out
 
 
+TAB_XY = None   # centre of the Tee Time tab, read once when the day is first opened
+
+
+def refresh_day(day):
+    """Quick refresh while waiting for 8:30: tap the Tee Time tab by its spot, then the day as soon as it shows."""
+    global TAB_XY
+    if TAB_XY is None:
+        b = d(resourceId=RID('ic_tee_time')).info['bounds']
+        TAB_XY = ((b['left'] + b['right']) // 2, (b['top'] + b['bottom']) // 2)
+    d.click(*TAB_XY)
+    card = d(resourceId=RID('date'), text=day)
+    if card.wait(timeout=3):
+        card.click(); return True
+    return False
+
+
+def fast_rows(compressed=True):
+    """One screen read: ([(session number, availability, (x, y) of its row)], 'Not Published' showing?)."""
+    out, unpub = [], False
+    for cell in ET.fromstring(d.dump_hierarchy(compressed=compressed)).iter('node'):
+        if 'Not Published' in (cell.get('text') or ''):
+            unpub = True
+        if cell.get('resource-id') != RID('tee_booking_table_view_cell'):
+            continue
+        name = avail = None
+        for n in cell.iter('node'):
+            rid = n.get('resource-id')
+            if rid == RID('tee_booking_table_view_cell_session'):
+                name = n.get('text') or ''
+            elif rid == RID('tee_booking_table_view_cell_available'):
+                avail = n.get('text') or ''
+        m = re.search(r'(\d+)', name or '')
+        if m:
+            out.append((int(m.group(1)), avail or '', _bounds(cell)))
+    if not out and not unpub and compressed:
+        return fast_rows(compressed=False)
+    return out, unpub
+
+
+def refresh_test(golf, n):
+    """Daytime check on a day that is not published: time n old-style and n quick refresh rounds."""
+    day = str(int(golf[-2:]))
+    if not open_day(golf):
+        log(f'Refresh test: could not open {golf}.', push_too=False); return
+    t = time.time()
+    for _ in range(n):
+        open_day(golf); time.sleep(0.4); rows()
+    old = (time.time() - t) / n
+    t = time.time()
+    for _ in range(n):
+        refresh_day(day); t0 = time.time()
+        while not fast_rows()[1] and time.time() - t0 < 1.5:
+            pass
+    new = (time.time() - t) / n
+    log(f'Refresh test on {golf}: old round {old:.2f} s, quick round {new:.2f} s ({n} rounds each)', push_too=False)
+
+
 def pick(rs):
     by = {n: (a, c) for n, a, c in rs}
     free = lambda n: int((re.search(r'Available\s*(\d+)', by[n][0]) or [0, 0])[1]) if n in by else 0
@@ -293,6 +350,10 @@ def main():
     end = t.replace(hour=20, minute=45, second=0, microsecond=0) if MODE == 'book' else now() + timedelta(minutes=12)
     if not open_day(golf):
         log(f'Could not find {golf} in the app.'); push(phase='error', msg=f'The app does not show {golf}. Please book by hand.'); dump('no-day'); return
+    if MODE == 'test' and os.environ.get('REFRESH_DAY'):
+        refresh_test(os.environ['REFRESH_DAY'], int(os.environ.get('REFRESH_N', '8')))
+        if not open_day(golf):
+            log(f'Could not find {golf} in the app.'); return
     open_time -= timedelta(seconds=15)   # start refreshing early: the club has opened a few seconds before 8:30
     while now() < open_time - timedelta(seconds=1):
         left = (open_time - now()).total_seconds()
@@ -301,20 +362,31 @@ def main():
     log('Opening the tee sheet...')
     label = None
     tries, said = 0, time.time() + 5
+    day = str(int(golf[-2:]))
+    last = time.time()
     while now() < end:
         tries += 1
+        try:
+            rs, unpub = fast_rows()              # one screen read per round
+        except Exception:
+            rs, unpub = [], False
         if time.time() > said:   # every 5 s, note what the app shows, so a late night can be explained
-            shows = 'Tee Time Not Published' if d(textContains='Not Published').exists else 'no sessions yet'
+            shows = 'Tee Time Not Published' if unpub else 'no sessions yet'
             log(f'Still waiting: {tries} refreshes, the app shows "{shows}"', push_too=False); said = time.time() + 5
-        rs = rows()
         if rs:
-            n, cell, label = pick(rs)
+            n, xy, label = pick(rs)
             log(f'Sessions (after {tries} refreshes): ' + ', '.join(f'S{n} {a}' for n, a, _ in rs[:5]))
             if n:
                 global TS
                 TS = time.time()
-                cell.click(); break
-        open_day(golf); time.sleep(0.4)          # not published yet: tap the day again to refresh
+                d.click(*xy); break          # tap the row straight from the read: no second look-up
+        if not unpub and time.time() - last < 1.5:
+            continue                          # still loading: read again rather than cut the load short
+        try:                                  # not published yet: tap Tee Time and the day again to refresh
+            refresh_day(day) or open_day(golf)
+        except Exception:
+            open_day(golf)
+        last = time.time()
     else:
         log('The tee sheet never opened.'); push(phase='error', msg='The tee sheet did not open by 8:45. Please check the app.'); return
     if not el('txt_captch', wait=8):
