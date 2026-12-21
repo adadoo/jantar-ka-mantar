@@ -9,7 +9,7 @@ Never reads or solves the CAPTCHA itself.
 Env: club login (GitHub secrets), PAGE (booking page URL, from the PAGE_URL secret),
      MODE=book (default) or test (any time; TEST_DATE=YYYY-MM-DD; stops before the final Book).
 """
-import base64, hashlib, hmac, io, json, os, queue, re, sys, threading, time, urllib.request
+import base64, hashlib, hmac, http.client, io, json, os, queue, re, sys, threading, time, urllib.parse
 import atexit
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
@@ -40,15 +40,35 @@ def log(m, push_too=True):
         push(log=m)
 
 
+_tls = threading.local()   # one kept-open connection per thread: no new handshake (~0.5 s US<->Singapore) per call
+
+
 def call(path, data=None, timeout=15):
-    req = urllib.request.Request(PAGE + path, data=json.dumps(data).encode() if data is not None else None,
-                                 headers={'x-emu-token': TOKEN, 'content-type': 'application/json'})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.loads(r.read() or b'{}') if path == '/emu/cmd' else r.read()
-    except Exception as e:
-        print(f'  (page not reachable: {e})', flush=True)
-        return {} if path == '/emu/cmd' else None
+    u = urllib.parse.urlsplit(PAGE)
+    body = json.dumps(data).encode() if data is not None else None
+    for attempt in (1, 2):    # a kept-open connection the page has closed: reconnect once
+        try:
+            c = getattr(_tls, 'c', None)
+            if c is None:
+                c = _tls.c = (http.client.HTTPSConnection if u.scheme == 'https' else http.client.HTTPConnection)(u.netloc, timeout=timeout)
+            c.timeout = timeout
+            if c.sock is not None:
+                c.sock.settimeout(timeout)
+            c.request('POST' if body is not None else 'GET', path, body=body,
+                      headers={'x-emu-token': TOKEN, 'content-type': 'application/json'})
+            r = c.getresponse(); raw = r.read()
+            if r.status != 200:
+                raise OSError(f'HTTP {r.status}')
+            return json.loads(raw or b'{}') if path.startswith('/emu/cmd') else raw
+        except Exception as e:
+            try:
+                _tls.c.close()
+            except Exception:
+                pass
+            _tls.c = None
+            if attempt == 2:
+                print(f'  (page not reachable: {e})', flush=True)
+    return {} if path.startswith('/emu/cmd') else None
 
 
 _outq = queue.Queue()
@@ -173,6 +193,13 @@ def pick(rs):
 
 
 # ---------- CAPTCHA ----------
+TS = 0.0   # when the sessions showed; the CAPTCHA steps log their time since then
+
+
+def since_sessions(msg):
+    log(f'{msg} (+{time.time() - TS:.1f} s after sessions)', push_too=False)
+
+
 def captcha_png():
     img = d.screenshot()          # PIL image
     b = d(resourceId=RID('imageView1')).info['bounds']
@@ -186,14 +213,21 @@ def on_captcha():
 
 
 def captcha_loop(label, deadline):
+    since_sessions('CAPTCHA screen open')
     img = captcha_png()
+    since_sessions('CAPTCHA picture taken')
     push(phase='captcha', session=label, img=img, capLen=5, msg='Type the CAPTCHA letters')
     log(f'CAPTCHA up for {label}. Waiting for Sham to type it.')
     again = time.time() + 5
+    done_at = 0   # id of the last command handled; the page keeps a command until we say we have it
     while now() < deadline:
         if time.time() > again:   # say it again every 5 s, so a restarted page gets the CAPTCHA back
             push(phase='captcha', session=label, img=img, capLen=5, msg='Type the CAPTCHA letters'); again = time.time() + 5
-        c = call('/emu/cmd', timeout=5) or {}
+        c = call(f'/emu/cmd?wait=3000&ack={done_at}', timeout=8) or {}   # the page answers the moment letters arrive
+        if c.get('at') and c['at'] == done_at:
+            c = {}
+        elif c.get('at'):
+            done_at = c['at']
         if c.get('t') == 'newcap':
             tap('btn_reload'); time.sleep(0.8)
             img = captcha_png(); push(img=img); log('New CAPTCHA shown.')
@@ -209,9 +243,10 @@ def captcha_loop(label, deadline):
             else:
                 global T0
                 T0 = time.time()
-                log('Letters accepted.')
+                log('Letters accepted.')   # the 'booking' push that follows clears the page's command
                 return True
-        time.sleep(0.25)
+        if not c:
+            time.sleep(0.05)
     return False
 
 
@@ -245,6 +280,8 @@ def main():
             n, cell, label = pick(rs)
             log(f'Sessions (after {tries} refreshes): ' + ', '.join(f'S{n} {a}' for n, a, _ in rs[:5]))
             if n:
+                global TS
+                TS = time.time()
                 cell.click(); break
         open_day(golf); time.sleep(0.4)          # not published yet: tap the day again to refresh
     else:
@@ -286,10 +323,11 @@ def _bounds(n):
     return (x1 + x2) // 2, (y1 + y2) // 2
 
 
-def member_cells():
-    """One screen read: {title: (checked, (x, y) of its tick box)} for the favourites list."""
+def member_cells(compressed=True):
+    """One screen read: {title: (checked, (x, y) of its tick box)} for the favourites list.
+    The compressed read skips layout-only parts and is quicker; the full read is the fallback."""
     out = {}
-    for cell in ET.fromstring(d.dump_hierarchy()).iter('node'):
+    for cell in ET.fromstring(d.dump_hierarchy(compressed=compressed)).iter('node'):
         if cell.get('resource-id') != RID('player_table_view_cell'):
             continue
         title = box = None
@@ -300,18 +338,22 @@ def member_cells():
                 box = n
         if title and box is not None:
             out[title] = (box.get('checked') == 'true', _bounds(box))
+    if not out and compressed:
+        return member_cells(compressed=False)
     return out
 
 
-def form_state():
+def form_state(compressed=True):
     """One screen read: (player names on the form, centre of the SAVE button or None)."""
     names, save = [], None
-    for n in ET.fromstring(d.dump_hierarchy()).iter('node'):
+    for n in ET.fromstring(d.dump_hierarchy(compressed=compressed)).iter('node'):
         rid = n.get('resource-id')
         if rid == RID('tee_player_tvName'):
             names.append(n.get('text') or '')
         elif rid == RID('tee_booking_user_save_button'):
             save = _bounds(n)
+    if save is None and compressed:
+        return form_state(compressed=False)
     return names, save
 
 
