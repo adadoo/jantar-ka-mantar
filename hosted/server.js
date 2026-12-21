@@ -29,9 +29,17 @@ const tonight = () => { const t = istParts(); return { ...t, golf: addDays(t.dat
 
 // ---------- what the emulator told us ----------
 let emu = { at: 0, phase: 'idle', msg: '', session: '', golf: '', capLen: 0, img: null, imgAt: 0, wrong: 0 };
-let cmd = null;          // the next thing for the emulator: { t: 'captcha', s } or { t: 'newcap' }
+let cmd = null;          // the next thing for the emulator: { t: 'captcha', s, at } or { t: 'newcap', at }; kept until the emulator acks its 'at'
 const logs = [];
-const note = m => { const s = `${istParts().time} ${m}`; logs.push(s); if (logs.length > 100) logs.shift(); console.log(s); };
+// Held-open requests: answered the moment something changes, so nothing waits for the next poll.
+let ver = 1;                   // goes up on every change the viewer could show
+let viewWaiters = [], cmdWaiters = [];
+const hold = (list, res, ms, fn) => { const w = { res, fn }; w.t = setTimeout(() => { list.splice(list.indexOf(w) >>> 0, 1); fn(); }, ms);
+  list.push(w); res.on('close', () => { clearTimeout(w.t); const i = list.indexOf(w); if (i >= 0) list.splice(i, 1); }); };
+const wake = list => { for (const w of list.splice(0)) { clearTimeout(w.t); w.fn(); } };
+const bump = () => { ver++; wake(viewWaiters); };
+const setCmd = c => { cmd = c; bump(); wake(cmdWaiters); };
+const note = m => { const s = `${istParts().time} ${m}`; logs.push(s); if (logs.length > 100) logs.shift(); console.log(s); bump(); };
 const live = () => Date.now() - emu.at < 20e3;   // the emulator checked in recently
 
 const okToken = req => {
@@ -68,15 +76,20 @@ http.createServer(async (req, res) => {
     if (u.pathname === '/') return homePage(res);
     // ---- for the viewer ----
     if (u.pathname === '/state') {
-      const t = tonight();
-      return send(res, 200, JSON.stringify({ ist: t.time, live: live(), phase: emu.phase, msg: emu.msg, session: emu.session,
-        day: fmtDay(emu.golf || t.golf), capLen: emu.capLen, imgAt: emu.imgAt, wrong: emu.wrong, pending: !!cmd, logs: logs.slice(-30) }), 'application/json');
+      // ?v=<last version seen>: wait up to 0.7 s for a change (the clock still ticks about every second).
+      // ?img=<imgAt the viewer has>: a newer CAPTCHA picture comes inside the answer, saving a second request.
+      const answer = () => { const t = tonight(), hasImg = +u.searchParams.get('img') || 0;
+        send(res, 200, JSON.stringify({ v: ver, ist: t.time, live: live(), phase: emu.phase, msg: emu.msg, session: emu.session,
+          day: fmtDay(emu.golf || t.golf), capLen: emu.capLen, imgAt: emu.imgAt, wrong: emu.wrong, pending: !!cmd, logs: logs.slice(-30),
+          img: emu.phase === 'captcha' && emu.img && hasImg !== emu.imgAt ? emu.img.toString('base64') : undefined }), 'application/json'); };
+      if (+u.searchParams.get('v') === ver) return hold(viewWaiters, res, 700, answer);
+      return answer();
     }
     if (u.pathname === '/captcha.png') return emu.img ? send(res, 200, emu.img, 'image/png') : send(res, 404, 'none');
     if (u.pathname === '/act' && req.method === 'POST') {
       const a = JSON.parse(await body(req) || '{}');
-      if (a.t === 'captcha' && typeof a.s === 'string' && a.s.length <= 12 && emu.phase === 'captcha') { cmd = { t: 'captcha', s: a.s, at: Date.now() }; note(`Letters typed (${a.s.length}).`); }
-      else if (a.t === 'newcap' && emu.phase === 'captcha') { cmd = { t: 'newcap', at: Date.now() }; note('New CAPTCHA asked.'); }
+      if (a.t === 'captcha' && typeof a.s === 'string' && a.s.length <= 12 && emu.phase === 'captcha') { setCmd({ t: 'captcha', s: a.s, at: Date.now() }); note(`Letters typed (${a.s.length}).`); }
+      else if (a.t === 'newcap' && emu.phase === 'captcha') { setCmd({ t: 'newcap', at: Date.now() }); note('New CAPTCHA asked.'); }
       else if (a.t === 'seen' && emu.phase === 'captcha') note('CAPTCHA picture showing on your phone.');   // timing only
       else if (a.t === 'first' && emu.phase === 'captcha') note('First letter typed.');
       return send(res, 200, 'ok');
@@ -89,12 +102,21 @@ http.createServer(async (req, res) => {
         const p = JSON.parse(await body(req) || '{}');
         for (const k of ['phase', 'msg', 'session', 'golf', 'capLen']) if (p[k] !== undefined) emu[k] = p[k];
         if (p.img) { const b = Buffer.from(p.img, 'base64'); if (!emu.img || !b.equals(emu.img)) { emu.img = b; emu.imgAt = Date.now(); } }   // same picture re-sent: no change
+        bump();
         if (p.wrong) emu.wrong++;
         if (p.phase && p.phase !== 'captcha') cmd = null;
         if (p.log) note(p.log);
         return send(res, 200, 'ok');
       }
-      if (u.pathname === '/emu/cmd') { const c = cmd; cmd = null; return send(res, 200, JSON.stringify(c || {}), 'application/json'); }
+      if (u.pathname === '/emu/cmd') {
+        // ?ack=<at>: the emulator has that command, drop it. ?wait=<ms>: hold until a command arrives (at most 5 s).
+        const ack = +u.searchParams.get('ack') || 0;
+        if (cmd && cmd.at === ack) cmd = null;
+        const answer = () => send(res, 200, JSON.stringify(cmd || {}), 'application/json');
+        const wait = Math.min(+u.searchParams.get('wait') || 0, 5000);
+        if (!cmd && wait) return hold(cmdWaiters, res, wait, answer);
+        return answer();
+      }
     }
   } catch (e) { return send(res, 500, e.message); }
   send(res, 404, 'Not found');

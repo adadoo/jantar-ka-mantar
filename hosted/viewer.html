@@ -79,10 +79,11 @@ const focusTop = () => { $('txt').focus({preventScroll: true}); window.scrollTo(
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 const post = a => fetch('/act', {method:'POST', body: JSON.stringify(a)});
 const len = () => capLen > 0 ? capLen : 5;   // the app's CAPTCHA has 5 letters
-let inState = false;
+let inState = false, ver = 0;
 async function state(){
   if (inState) return; inState = true;
-  try { const s = await (await fetch('/state')).json();
+  try { const s = await (await fetch(`/state?v=${ver}&img=${imgAt}`)).json();   // the page answers as soon as anything changes
+    ver = s.v || 0;
     $('clock').textContent = s.ist.slice(0, 5) + ' IST';
     capLen = s.capLen || 0;
     const nowCap = s.phase === 'captcha';
@@ -92,7 +93,7 @@ async function state(){
     if (captcha && s.imgAt !== imgAt) {   // a new CAPTCHA picture
       imgAt = s.imgAt; const i = new Image();
       i.onload = () => { post({t: 'seen'}); firstSent = false; $('screen').src = i.src; $('screen').hidden = false; alertNew(); $('wrap').classList.add('ready'); focusTop(); };
-      i.src = '/captcha.png?' + imgAt;
+      i.src = s.img ? 'data:image/png;base64,' + s.img : '/captcha.png?' + imgAt;   // usually inside the answer already
     }
     if (s.wrong !== wrong) {   // the app said the letters were wrong: new picture, type again
       if (s.wrong > wrong && sentAt) { sentAt = 0; $('wrap').classList.remove('lock'); $('hint').textContent = 'Wrong letters. Type the new ones!'; $('hint').classList.add('bad'); $('txt').value = ''; boxes(); focusTop(); if (navigator.vibrate) navigator.vibrate([200, 100, 200]); }
@@ -115,8 +116,9 @@ async function state(){
       : !s.live ? 'Starting the club app... (it wakes up at 8:15 PM IST)'
       : s.msg || 'Getting ready...';
     $('log').textContent = s.logs.join('\n');
+    inState = false; return true;
   } catch {}
-  inState = false;
+  inState = false; return false;
 }
 document.addEventListener('touchend', e => { if (captcha && e.target.id !== 'txt' && !e.target.closest('button,a')) { e.preventDefault(); focusTop(); } }, {passive: false});
 const sendTxt = () => { const s = $('txt').value; if (!s || !captcha) return; post({t: 'captcha', s}); sentAt = Date.now(); $('wrap').classList.add('lock'); $('hint').textContent = 'Checking the letters...'; $('hint').classList.remove('bad'); };
@@ -128,7 +130,7 @@ setInterval(boxes, 400); boxes();
 $('newcap').onclick = () => { post({t:'newcap'}); $('txt').value = ''; boxes(); focusTop(); };
 let lock; const keepAwake = async () => { try { lock = await navigator.wakeLock.request('screen'); } catch {} };
 keepAwake(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
-setInterval(state, 250); state();
+(async () => { for (;;) { if (!(await state())) await new Promise(r => setTimeout(r, 500)); } })();   // ask again straight away; pause only after an error
 // ---- big on-screen keyboard (the green key sends) ----
 let lower = false;   // capitals by default; the one-shot shift key gives one small letter, then back to capitals
 const ROWS = ['1234567890', 'QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
