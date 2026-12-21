@@ -63,7 +63,7 @@ const body = async req => { let b = ''; for await (const c of req) { b += c; if 
 
 const viewer = fs.readFileSync(new URL('./viewer.html', import.meta.url), 'utf8');
 const shell = inner => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><title>Tee booking</title><style>body{margin:0;font:18px system-ui,sans-serif;background:#f4f6f4;color:#1b2a1e}
+<meta name="robots" content="noindex"><meta http-equiv="refresh" content="10"><title>Tee booking</title><style>body{margin:0;font:18px system-ui,sans-serif;background:#f4f6f4;color:#1b2a1e}
 .w{max-width:460px;margin:0 auto;padding:28px 16px}h2{color:#1f8f3a}.b{background:#fff;border:1px solid #cfd8d0;border-radius:10px;padding:16px;margin-top:14px}
 @media (prefers-color-scheme:dark){body{background:#121613;color:#e4ece5}.b{background:#1c221d;border-color:#334036}}</style></head><body><div class="w">${inner}</div></body></html>`;
 
@@ -75,7 +75,7 @@ function homePage(res) {
     : after ? (t.wd === 'Sun' ? 'Come back <b>Tuesday at 8:25 PM IST</b>.' : 'Come back <b>tomorrow at 8:25 PM IST</b>.')
     : 'Come back <b>today at 8:25 PM IST</b>.';
   return send(res, 200, shell(`<h2>Tee booking</h2><div class="b" style="font-size:24px;line-height:1.4">${msg}</div>
-<p><small>It is ${t.time.slice(0, 5)} IST, ${t.wd}.</small></p>`), 'text/html; charset=utf-8');
+<p><small>It is ${t.time.slice(0, 5)} IST, ${t.wd}. This page checks again every 10 seconds.</small></p>`), 'text/html; charset=utf-8');
 }
 
 http.createServer(async (req, res) => {
