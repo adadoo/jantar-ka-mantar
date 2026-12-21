@@ -248,16 +248,25 @@ def captcha_loop(label, deadline):
             img = captcha_png(); push(img=img); log('New CAPTCHA shown.')
         elif c.get('t') == 'captcha':
             log(f'Typing the {len(c["s"])} letters into the app...')
+            t0 = time.time()
             box = d(resourceId=RID('txt_captch'))
             box.set_text(c['s'])
+            t1 = time.time()
             d.press('enter')
+            t2 = time.time()
             # Accepted = the booking form's "Add members" button appears: tap it the moment it does.
             add = d(resourceId=RID('tee_booking_member_add_button'))
             if add.wait(timeout=3):
                 global T0, ADD_TAPPED
-                T0 = time.time()
-                add.click(); ADD_TAPPED = True
+                T0 = t3 = time.time()
+                xy = ADD_XY
+                if not xy:   # spot not remembered yet: read it once, log it for run.env
+                    b = add.info['bounds']; xy = ((b['left'] + b['right']) // 2, (b['top'] + b['bottom']) // 2)
+                    log(f'Add members spot: ADD_XY={xy[0]},{xy[1]}', push_too=False)
+                d.click(*xy); ADD_TAPPED = True
                 log('Letters accepted, Add members tapped.')
+                log(f'Letter check split: typing into app {t1 - t0:.2f} s, enter key {t2 - t1:.2f} s, '
+                    f'club check until Add showed {t3 - t2:.2f} s, Add tap {time.time() - t3:.2f} s', push_too=False)
                 return True
             if d(resourceId=RID('txt_captch')).exists:
                 log('The app did not accept the letters.')
@@ -383,6 +392,10 @@ ADD_TAPPED = False
 # Where Janardan's and Shammy's tick boxes sit in the favourites list ("x,y;x,y", set in run.env).
 # With it the ticks are tapped straight away; without it the screen is read first (and the spots are logged).
 FAV_XY = [tuple(map(int, p.split(','))) for p in os.environ.get('FAV_XY', '').split(';') if p.strip()]
+# Same idea for the "Add members" button on the form and the button that closes the favourites list ("x,y").
+_xy = lambda v: tuple(map(int, v.split(','))) if v.strip() else None
+ADD_XY = _xy(os.environ.get('ADD_XY', ''))
+DONE_XY = _xy(os.environ.get('DONE_XY', ''))
 
 
 def add_partners():
@@ -407,7 +420,14 @@ def add_partners():
                 d.click(*xy)
         log('Favourite spots: FAV_XY=' + ';'.join(f'{x},{y}' for x, y in spots), push_too=False)
     step('Ticked ' + ' and '.join(PARTNERS))
-    tap('score_card_add_member', wait=3)
+    if DONE_XY:
+        d.click(*DONE_XY)
+    else:   # spot not remembered yet: read it once, log it for run.env
+        done = el('score_card_add_member', wait=3)
+        if done is not None:
+            b = done.info['bounds']; x, y = (b['left'] + b['right']) // 2, (b['top'] + b['bottom']) // 2
+            d.click(x, y)
+            log(f'Close-list spot: DONE_XY={x},{y}', push_too=False)
     got, save = [], None
     for _ in range(40):                 # one screen read each time, until all three show (about 4 s at most)
         try:
