@@ -58,6 +58,9 @@ body.wait #bar,body.wait #status,body.wait #spin,body.wait #more,body.wait #scre
 body.wait .wrap{padding-top:10px}body.wait #stage{border:2px solid var(--line);border-radius:10px;background:#fff;height:104px;justify-content:center}
 body.wait #count{font-size:64px;margin:0;line-height:100px}body.wait #count.small{font-size:36px}
 body.wait #txtrow{display:block!important;margin-top:10px}body.wait #kb{display:block;opacity:.35}body.wait #capinfo{display:block}body.wait *{pointer-events:none}
+/* CAPTCHA screen framed tight: the picture (already cut to its letters) fills the width, small letter boxes, keyboard right under it */
+.cap #screen{border-width:1px;border-radius:6px}.cap #txtrow{margin-top:6px}.cap #kb{margin-top:8px}
+.cap #boxes{gap:6px}.cap #boxes span{height:56px;font-size:34px;border-width:2px}.cap #boxes span.now:empty::after{height:34px}
 /* Before the CAPTCHA: the same screen, with the countdown where the picture will be and the keys locked */
 body.quiet #more{display:none}
 </style></head><body>

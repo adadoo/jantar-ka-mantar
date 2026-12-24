@@ -276,6 +276,18 @@ def since_sessions(msg):
 _cap_box = {}   # where the CAPTCHA picture sits on screen; it doesn't move, so it is read once
 
 
+def trim(pic, pad=10):
+    """Frame the picture tightly: cut away the plain margin around the ink (layout only, nothing is read)."""
+    from PIL import Image, ImageChops
+    rgb = pic.convert('RGB')
+    bg = Image.new('RGB', rgb.size, rgb.getpixel((1, 1)))
+    box = ImageChops.difference(rgb, bg).convert('L').point(lambda v: 255 if v > 40 else 0).getbbox()
+    if not box:
+        return pic
+    l, t, r, b = box
+    return pic.crop((max(0, l - pad), max(0, t - pad), min(pic.width, r + pad), min(pic.height, b + pad)))
+
+
 def captcha_png():
     if not _cap_box:   # first time: find the picture's place while the screen is being grabbed
         t = threading.Thread(target=lambda: _cap_box.update(d(resourceId=RID('imageView1')).info['bounds'])); t.start()
@@ -284,6 +296,7 @@ def captcha_png():
         img = d.screenshot()          # PIL image
     b = _cap_box
     crop = img.crop((b['left'], b['top'], b['right'], b['bottom']))
+    crop = trim(crop)
     buf = io.BytesIO(); crop.save(buf, 'PNG')
     return base64.b64encode(buf.getvalue()).decode()
 
