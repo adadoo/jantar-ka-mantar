@@ -58,17 +58,24 @@ body.wait #bar,body.wait #status,body.wait #spin,body.wait #more,body.wait #scre
 body.wait .wrap{padding-top:10px}body.wait #stage{border:2px solid var(--line);border-radius:10px;background:#fff;height:104px;justify-content:center}
 body.wait #count{font-size:64px;margin:0;line-height:100px}body.wait #count.small{font-size:36px}
 body.wait #txtrow{display:block!important;margin-top:10px}body.wait #kb{display:block;opacity:.35}body.wait #capinfo{display:block}body.wait *{pointer-events:none}
+/* CAPTCHA screen framed tight: the picture (already cut to its letters) fills the width, small letter boxes, keyboard right under it */
+.cap #screen{border-width:1px;border-radius:6px}.cap #txtrow{margin-top:6px}.cap #kb{margin-top:8px}
+.cap #boxes{gap:6px}.cap #boxes span{height:56px;font-size:34px;border-width:2px}.cap #boxes span.now:empty::after{height:34px}
+/* New CAPTCHA = a small refresh icon on the picture's top-right corner; the date/session line is hidden on the CAPTCHA screen */
+.cap #txtrow{flex-wrap:nowrap}.cap #newcap{flex:none;width:56px;height:56px;margin:0;padding:0;font:700 30px/1 system-ui;border:2px solid var(--line);border-radius:10px}
+/* As big as the screen allows: the picture runs almost edge to edge */
+body.capmode .wrap{padding-left:4px;padding-right:4px}.cap #screen{border:0;border-radius:4px}
+body.capmode #capinfo{display:none}
 /* Before the CAPTCHA: the same screen, with the countdown where the picture will be and the keys locked */
 body.quiet #more{display:none}
 </style></head><body>
 <div id="bar"><span id="target">Sham &middot; Session 3, else 2, else 2 waitlist</span><span id="clock">--:--</span></div>
 <div class="wrap" id="wrap">
 <div id="stage"><img id="screen" alt="CAPTCHA" hidden><div id="over"><div id="status">Starting the club app...</div><div id="count" hidden></div><div id="spin"></div></div></div>
-<div class="row" id="txtrow"><div id="boxes"></div><input id="txt" inputmode="none" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="CAPTCHA letters"></div>
+<div class="row" id="txtrow"><div id="boxes"></div><button id="newcap" type="button" aria-label="New CAPTCHA">&#x21bb;</button><input id="txt" inputmode="none" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="CAPTCHA letters"></div>
 <div id="kb"></div>
 <div id="hint"></div>
 <div id="capinfo"></div>
-<button id="newcap" type="button">&#x21bb; New CAPTCHA</button>
 <div id="more"><div id="logh">What the app is doing</div><div id="log"></div></div></div>
 <script>
 const $ = id => document.getElementById(id);
@@ -136,7 +143,7 @@ let lower = false;   // capitals by default; the one-shot shift key gives one sm
 const ROWS = ['1234567890', 'QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
 const drawKb = () => {
   $('kb').innerHTML = ROWS.map((r, i) => `<div class="r">${i === 3 ? `<button class="wide${lower ? ' on' : ''}" data-shift>&#x21e7;</button>` : ''}${[...r].map(c => `<button data-c="${c}">${lower ? c.toLowerCase() : c}</button>`).join('')}${i === 3 ? '<button class="wide" data-del>&#x232b;</button>' : ''}</div>`).join('')
-    + '<div class="r"><button class="wide on" data-send style="font-size:24px">Send &#x2713;</button></div>';
+    ;
 };
 drawKb();
 $('kb').addEventListener('pointerdown', e => {
