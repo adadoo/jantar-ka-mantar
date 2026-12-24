@@ -343,6 +343,10 @@ def captcha_loop(label, deadline):
     since_sessions('CAPTCHA picture taken')
     push(phase='captcha', session=label, img=img, capLen=5, msg='Type the CAPTCHA letters')
     log(f'CAPTCHA up for {label}. Waiting for Sham to type it.')
+    if MODE == 'test' and os.environ.get('SHOT') == '1':   # test only: phone-sized screenshot of the page, into the report
+        import subprocess
+        os.makedirs(OUT, exist_ok=True)
+        subprocess.Popen(['node', '.github/scripts/shot.mjs', os.path.join(OUT, 'phone-screen.png')])
     again = time.time() + 5
     done_at = 0   # id of the last command handled; the page keeps a command until we say we have it
     while now() < deadline:
