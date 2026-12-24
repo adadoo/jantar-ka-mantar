@@ -66,6 +66,8 @@ body.wait #txtrow{display:block!important;margin-top:10px}body.wait #kb{display:
 /* As big as the screen allows: the picture runs almost edge to edge */
 body.capmode .wrap{padding-left:4px;padding-right:4px}.cap #screen{border:0;border-radius:4px}
 body.capmode #capinfo{display:none}
+/* The picture sits in its own white box: wide padding and a dark frame keep the letters clear of everything around them */
+.cap #screen{box-sizing:border-box;padding:26px 22px;border:3px solid #4b5563;border-radius:12px;background:#fff}.cap #txtrow{margin-top:12px}
 /* Before the CAPTCHA: the same screen, with the countdown where the picture will be and the keys locked */
 body.quiet #more{display:none}
 </style></head><body>
