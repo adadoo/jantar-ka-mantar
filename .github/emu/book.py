@@ -296,7 +296,15 @@ def captcha_png():
         img = d.screenshot()          # PIL image
     b = _cap_box
     crop = img.crop((b['left'], b['top'], b['right'], b['bottom']))
+    whole = crop
     crop = trim(crop)
+    if not _cap_box.get('_logged'):   # once: how big and how sharp the app's own picture is (layout numbers only)
+        _cap_box['_logged'] = 1
+        g = whole.convert('L'); w, h = g.size; px = g.load()
+        same_c = sum(all(px[x, y] == px[x - 1, y] for y in range(0, h, 3)) for x in range(1, w))
+        same_r = sum(all(px[x, y] == px[x, y - 1] for x in range(0, w, 3)) for y in range(1, h))
+        log(f'CAPTCHA picture: on screen {w}x{h} px, cut to {crop.width}x{crop.height}; '
+            f'repeated columns {100 * same_c // max(1, w - 1)}%, repeated rows {100 * same_r // max(1, h - 1)}%', push_too=False)
     buf = io.BytesIO(); crop.save(buf, 'PNG')
     return base64.b64encode(buf.getvalue()).decode()
 
