@@ -276,7 +276,7 @@ def since_sessions(msg):
 _cap_box = {}   # where the CAPTCHA picture sits on screen; it doesn't move, so it is read once
 
 
-def trim(pic, pad=10):
+def trim(pic, pad=6):
     """Frame the picture tightly: cut away the plain margin around the ink (layout only, nothing is read)."""
     from PIL import Image, ImageChops
     rgb = pic.convert('RGB')
