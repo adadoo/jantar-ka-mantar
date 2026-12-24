@@ -288,6 +288,34 @@ def trim(pic, pad=6):
     return pic.crop((max(0, l - pad), max(0, t - pad), min(pic.width, r + pad), min(pic.height, b + pad)))
 
 
+def native(pic):
+    """The app draws its CAPTCHA small and blows it up into blocks. Measure the block size from the picture
+    (average length of runs of identical rows/columns, short runs only), so it can be undone. Nothing is read."""
+    g = pic.convert('L'); w, h = g.size; px = g.load()
+    def block(lines):
+        runs, n = [], 1
+        for a, b in zip(lines, lines[1:]):
+            if a == b: n += 1
+            else: runs.append(n); n = 1
+        runs = [r for r in runs if r <= 4]
+        return sum(runs) / len(runs) if runs else 1.0
+    fx = block([tuple(px[x, y] for y in range(h)) for x in range(w)])
+    fy = block([tuple(px[x, y] for x in range(w)) for y in range(h)])
+    return fx, fy
+
+
+def smooth_big(pic, fx, fy, width=1400):
+    """Sharp, smooth enlargement: shrink the blocks back to the app's own pixels, enlarge with Lanczos,
+    then a light unsharp mask so the edges stay crisp. Picture quality only; nothing is read."""
+    from PIL import Image, ImageFilter
+    if fx > 1.3 or fy > 1.3:
+        pic = pic.resize((max(1, round(pic.width / fx)), max(1, round(pic.height / fy))), Image.BOX)
+    k = width / pic.width
+    if k > 1:
+        pic = pic.resize((width, max(1, round(pic.height * k))), Image.LANCZOS).filter(ImageFilter.UnsharpMask(4, 160, 3))
+    return pic
+
+
 def captcha_png():
     if not _cap_box:   # first time: find the picture's place while the screen is being grabbed
         t = threading.Thread(target=lambda: _cap_box.update(d(resourceId=RID('imageView1')).info['bounds'])); t.start()
@@ -296,7 +324,11 @@ def captcha_png():
         img = d.screenshot()          # PIL image
     b = _cap_box
     crop = img.crop((b['left'], b['top'], b['right'], b['bottom']))
-    crop = trim(crop)
+    if 'f' not in _cap_box:   # once: the app's block size, measured on the whole picture
+        _cap_box['f'] = native(crop)
+        log(f'CAPTCHA picture: on screen {crop.width}x{crop.height} px; the app drew it about '
+            f'{_cap_box["f"][0]:.2f}x{_cap_box["f"][1]:.2f} too big', push_too=False)
+    crop = smooth_big(trim(crop), *_cap_box['f'])
     buf = io.BytesIO(); crop.save(buf, 'PNG')
     return base64.b64encode(buf.getvalue()).decode()
 
