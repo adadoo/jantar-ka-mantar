@@ -104,11 +104,11 @@ jobs:
           if [ -n "$CALL_MODE" ]; then RUN=book; MODE=$CALL_MODE; fi
           [ "$RUN" = hold ] && exit 0
           if [ "$RUN" = book ]; then
-            OUT=/tmp/report timeout 40m python3 .github/emu/book.py; rc=$?
+            OUT=/tmp/report timeout 55m python3 .github/emu/book.py; rc=$?
             if [ $rc = 42 ]; then   # the club pushed a forced update: fetch the new app once, check it, install, go again
               echo "The club app needs an update: downloading the new version."
               if bash /tmp/getapk.sh && bash /tmp/stamp.sh && adb install-multiple -r apk/x/*.apk; then
-                OUT=/tmp/report timeout 35m python3 .github/emu/book.py
+                OUT=/tmp/report timeout 50m python3 .github/emu/book.py
               fi
             fi
           else python3 .github/emu/drive.py .github/emu/steps.txt /tmp/report; fi

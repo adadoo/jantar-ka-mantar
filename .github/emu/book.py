@@ -405,8 +405,23 @@ def main():
     start_app()
     open_time = t.replace(hour=20, minute=30, second=0, microsecond=0) if MODE == 'book' else now()
     end = t.replace(hour=20, minute=45, second=0, microsecond=0) if MODE == 'book' else now() + timedelta(minutes=12)
-    if not open_day(golf):
-        log(f'Could not find {golf} in the app.'); push(phase='error', msg=f'The app does not show {golf}. Please book by hand.'); dump('no-day'); return
+    tries = 0
+    while not open_day(golf):   # the app can stall on its loading screen (seen 25 Dec): restart it and keep trying until the window ends
+        tries += 1
+        if tries == 1:
+            dump('no-day')
+        if now() > end - timedelta(minutes=1) or tries >= 30:
+            log(f'Could not find {golf} in the app.'); push(phase='error', msg=f'The app does not show {golf}. Please book by hand.'); return
+        log(f'The app is not showing {golf} yet (try {tries}). Restarting the app.')
+        push(phase='starting', golf=golf, session='', msg='The club app is slow. Restarting it...')
+        try:
+            d.app_stop(PKG); time.sleep(2); start_app()
+        except SystemExit as e:
+            if e.code == 42:   # forced app update: let the workflow fetch it
+                raise
+            time.sleep(20)
+        except Exception as e:
+            log(f'Restart problem: {e}', push_too=False); time.sleep(10)
     if MODE == 'test' and os.environ.get('REFRESH_DAY'):
         refresh_test(os.environ['REFRESH_DAY'], int(os.environ.get('REFRESH_N', '8')))
         if not open_day(golf):
