@@ -141,6 +141,8 @@ def start_app():
             el('sign_in_input_password').set_text(os.environ['CLUB_PASSWORD'])
             d.press('back')
             tap('sign_in_btn_login'); time.sleep(5)
+            if os.environ.get('DIAG') == '1':
+                dump(f'diag-after-login-{_diag_n()}')
             continue
         if d(textContains='Update Now').exists:
             log('The club app wants an update: this copy is old.'); push(msg='The club app needs an update. Updating it now...')
@@ -152,10 +154,20 @@ def start_app():
 
 
 # ---------- tee sheet ----------
+_diag = [0]
+def _diag_n():
+    _diag[0] += 1; return _diag[0]
+
+
 def open_day(golf):
     day = str(int(golf[-2:]))
-    for _ in range(4):                  # the tee sheet can be slow to appear on a busy emulator: try again
+    for i in range(4):                  # the tee sheet can be slow to appear on a busy emulator: try again
         tap('ic_tee_time', wait=10)
+        if os.environ.get('DIAG') == '1' and i < 2:   # test only: what the app shows right after the Tee Time tap
+            time.sleep(2); dump(f'diag-tee-tap-{_diag_n()}')
+        if el('sign_in_button') or el('sign_in_mobile_input'):
+            log('The app went back to its login screen after the Tee Time tap.')
+            return False
         if not el('date_Scroll', wait=10):
             continue
         for way in ('left', 'right', 'right', 'right', 'right'):   # later dates first; earlier ones (tests) by scrolling back
