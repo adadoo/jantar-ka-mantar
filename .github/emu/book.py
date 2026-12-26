@@ -325,6 +325,34 @@ def smooth_big(pic, fx, fy, width=1400):
     return pic
 
 
+def squeeze(pic, gap_frac=0.3, thr=40):
+    """Close up the wide blank gaps between the letters so they can be drawn bigger.
+    Works on blank columns only (layout); nothing is read."""
+    from PIL import Image, ImageChops
+    rgb = pic.convert('RGB'); bg = Image.new('RGB', rgb.size, rgb.getpixel((1, 1)))
+    ink = ImageChops.difference(rgb, bg).convert('L').point(lambda v: 255 if v > thr else 0)
+    w, h = ink.size; px = ink.load()
+    col = [any(px[x, y] for y in range(h)) for x in range(w)]
+    gap = max(4, int(h * gap_frac)); keep, run = [], []
+    for x, c in enumerate(col):
+        if c:
+            keep += run[:gap] if keep else run[-gap:]; run = []; keep.append(x)
+        else:
+            run.append(x)
+    keep += run[:gap]
+    out = Image.new(pic.mode, (len(keep), h))
+    for i, x in enumerate(keep):
+        out.paste(pic.crop((x, 0, x + 1, h)), (i, 0))
+    return out
+
+
+def darken(pic):
+    """Dark letters on pure white, full contrast. Picture quality only; nothing is read."""
+    from PIL import ImageOps
+    g = ImageOps.autocontrast(pic.convert('L'), cutoff=1)
+    return g.point(lambda v: 255 if v > 215 else v)
+
+
 def captcha_png():
     if not _cap_box:   # first time: find the picture's place while the screen is being grabbed
         t = threading.Thread(target=lambda: _cap_box.update(d(resourceId=RID('imageView1')).info['bounds'])); t.start()
@@ -335,10 +363,8 @@ def captcha_png():
     crop = img.crop((b['left'], b['top'], b['right'], b['bottom']))
     if 'f' not in _cap_box:   # the app's picture is never blocky (measured 1.00 every night): skip the slow check
         _cap_box['f'] = native(crop) if os.environ.get('CAP_MEASURE') == '1' else (1.0, 1.0)
-    crop = smooth_big(trim(crop), *_cap_box['f'])
-    # 16 colours keep the smooth edges at a tenth of the size (about 20 KB, not 190 KB): it reaches the phone sooner
-    from PIL import Image
-    crop = crop.convert('RGB').quantize(colors=16, method=Image.Quantize.FASTOCTREE)
+    # bigger letters (gaps closed up) and dark on white, full grey scale so the edges stay smooth (user, 26 Dec)
+    crop = smooth_big(darken(squeeze(trim(crop))), *_cap_box['f'])
     buf = io.BytesIO(); crop.save(buf, 'PNG', compress_level=1)
     return base64.b64encode(buf.getvalue()).decode()
 
