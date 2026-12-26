@@ -40,13 +40,24 @@ document.getElementById('bk').onclick=()=>post('key?k=back');
 </script></body></html>"""
 
 
+_say = [lambda m: None]
+NAMES = {'page': 'Live view opened', 'shot': 'Live screen showing', 'tap': 'First tap on the live screen',
+         'key': 'First letter typed on the live view', 'enter': 'Enter pressed on the live view'}
+
+
 def _mark(kind):
-    first.setdefault(kind, time.time())
+    if kind not in first:
+        first[kind] = time.time()
+        try:
+            _say[0](NAMES.get(kind, kind) + '.')
+        except Exception:
+            pass
 
 
 def start(d, log):
     """Start the live view and its tunnel. Returns the public link (or None)."""
     W, H = d.window_size()
+    _say[0] = log
 
     class H_(BaseHTTPRequestHandler):
         def log_message(self, *a):
