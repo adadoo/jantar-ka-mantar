@@ -141,6 +141,8 @@ def start_app():
             el('sign_in_input_password').set_text(os.environ['CLUB_PASSWORD'])
             d.press('back')
             tap('sign_in_btn_login'); time.sleep(5)
+            if os.environ.get('DIAG') == '1':
+                dump(f'diag-after-login-{_diag_n()}')
             continue
         if d(textContains='Update Now').exists:
             log('The club app wants an update: this copy is old.'); push(msg='The club app needs an update. Updating it now...')
@@ -152,14 +154,21 @@ def start_app():
 
 
 # ---------- tee sheet ----------
+_diag = [0]
+def _diag_n():
+    _diag[0] += 1; return _diag[0]
+
+
 def open_day(golf):
-    day = str(int(golf[-2:]))
-    for _ in range(4):                  # the tee sheet can be slow to appear on a busy emulator: try again
+    day = str(int(golf[-2:]))   # the app writes 1-9 as 01-09 (found 26 Dec): every match below accepts both
+    for i in range(4):                  # the tee sheet can be slow to appear on a busy emulator: try again
         tap('ic_tee_time', wait=10)
+        if os.environ.get('DIAG') == '1' and i < 2:   # test only: what the app shows right after the Tee Time tap
+            time.sleep(2); dump(f'diag-tee-tap-{_diag_n()}')
         if not el('date_Scroll', wait=10):
             continue
         for way in ('left', 'right', 'right', 'right', 'right'):   # later dates first; earlier ones (tests) by scrolling back
-            cards = d(resourceId=RID('date'), text=day)
+            cards = d(resourceId=RID('date'), textMatches=f'^0?{int(day)}$')
             if cards.exists:
                 cards.click(); return True
             try:
@@ -172,7 +181,7 @@ def open_day(golf):
                 d.swipe(b['left'] + 60, y, b['right'] - 30, y, 0.1); time.sleep(0.4)
         except Exception:
             pass
-        cards = d(resourceId=RID('date'), text=day)
+        cards = d(resourceId=RID('date'), textMatches=f'^0?{int(day)}$')
         if cards.exists:
             cards.click(); return True
     return False
@@ -203,7 +212,7 @@ def refresh_day(day):
         b = d(resourceId=RID('ic_tee_time')).info['bounds']
         TAB_XY = ((b['left'] + b['right']) // 2, (b['top'] + b['bottom']) // 2)
     d.click(*TAB_XY)
-    card = d(resourceId=RID('date'), text=day)
+    card = d(resourceId=RID('date'), textMatches=f'^0?{int(day)}$')
     if card.wait(timeout=3):
         card.click(); return True
     return False
@@ -245,7 +254,7 @@ def refresh_test(golf, n):
     refresh_day(day)   # learns the tab spot
     for _ in range(n):
         a = time.time(); d.click(*TAB_XY)
-        b = time.time(); c = d(resourceId=RID('date'), text=day); c.wait(timeout=3); c.click()
+        b = time.time(); c = d(resourceId=RID('date'), textMatches=f'^0?{int(day)}$'); c.wait(timeout=3); c.click()
         e = time.time()
         while not fast_rows()[1] and time.time() - e < 1.5:
             pass
