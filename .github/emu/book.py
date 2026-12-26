@@ -333,12 +333,13 @@ def captcha_png():
         img = d.screenshot()          # PIL image
     b = _cap_box
     crop = img.crop((b['left'], b['top'], b['right'], b['bottom']))
-    if 'f' not in _cap_box:   # once: the app's block size, measured on the whole picture
-        _cap_box['f'] = native(crop)
-        log(f'CAPTCHA picture: on screen {crop.width}x{crop.height} px; the app drew it about '
-            f'{_cap_box["f"][0]:.2f}x{_cap_box["f"][1]:.2f} too big', push_too=False)
+    if 'f' not in _cap_box:   # the app's picture is never blocky (measured 1.00 every night): skip the slow check
+        _cap_box['f'] = native(crop) if os.environ.get('CAP_MEASURE') == '1' else (1.0, 1.0)
     crop = smooth_big(trim(crop), *_cap_box['f'])
-    buf = io.BytesIO(); crop.save(buf, 'PNG')
+    # 16 colours keep the smooth edges at a tenth of the size (about 20 KB, not 190 KB): it reaches the phone sooner
+    from PIL import Image
+    crop = crop.convert('RGB').quantize(colors=16, method=Image.Quantize.FASTOCTREE)
+    buf = io.BytesIO(); crop.save(buf, 'PNG', compress_level=1)
     return base64.b64encode(buf.getvalue()).decode()
 
 
