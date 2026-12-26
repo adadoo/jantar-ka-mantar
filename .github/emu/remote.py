@@ -82,7 +82,9 @@ def start(d, log):
             if p == '':
                 _mark('page'); return self._ok(PAGE.encode(), 'text/html')
             if p == 'shot.jpg':
-                img = d.screenshot()
+                from PIL import Image   # adb's own screen grab: the uiautomator one took 2 minutes on 26 Dec
+                raw = subprocess.run(['adb', 'exec-out', 'screencap', '-p'], capture_output=True, timeout=10).stdout
+                img = Image.open(io.BytesIO(raw))
                 img = img.convert('RGB').resize((540, int(540 * img.height / img.width)))
                 b = io.BytesIO(); img.save(b, 'JPEG', quality=75)
                 _mark('shot'); return self._ok(b.getvalue(), 'image/jpeg')
