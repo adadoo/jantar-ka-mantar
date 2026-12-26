@@ -333,12 +333,13 @@ def captcha_png():
         img = d.screenshot()          # PIL image
     b = _cap_box
     crop = img.crop((b['left'], b['top'], b['right'], b['bottom']))
-    if 'f' not in _cap_box:   # once: the app's block size, measured on the whole picture
-        _cap_box['f'] = native(crop)
-        log(f'CAPTCHA picture: on screen {crop.width}x{crop.height} px; the app drew it about '
-            f'{_cap_box["f"][0]:.2f}x{_cap_box["f"][1]:.2f} too big', push_too=False)
+    if 'f' not in _cap_box:   # the app's picture is never blocky (measured 1.00 every night): skip the slow check
+        _cap_box['f'] = native(crop) if os.environ.get('CAP_MEASURE') == '1' else (1.0, 1.0)
     crop = smooth_big(trim(crop), *_cap_box['f'])
-    buf = io.BytesIO(); crop.save(buf, 'PNG')
+    # 16 colours keep the smooth edges at a tenth of the size (about 20 KB, not 190 KB): it reaches the phone sooner
+    from PIL import Image
+    crop = crop.convert('RGB').quantize(colors=16, method=Image.Quantize.FASTOCTREE)
+    buf = io.BytesIO(); crop.save(buf, 'PNG', compress_level=1)
     return base64.b64encode(buf.getvalue()).decode()
 
 
@@ -404,6 +405,51 @@ def captcha_loop(label, deadline):
     return False
 
 
+REMOTE_ON = False
+
+
+def start_remote():
+    """Start the live view; the link is sent to the page log encrypted (only the report key opens it)."""
+    global REMOTE_ON
+    import remote, subprocess
+    url = remote.start(d, log)
+    if not url:
+        return
+    enc = subprocess.run(['openssl', 'pkeyutl', '-encrypt', '-pubin', '-inkey', '.github/emu/report-pub.pem',
+                          '-pkeyopt', 'rsa_padding_mode:oaep'], input=url.encode(), capture_output=True).stdout
+    log('Live view link (encrypted): ' + base64.b64encode(enc).decode())
+    REMOTE_ON = True
+
+
+def remote_loop(label, deadline):
+    """Live-view test: Sham types on the emulator itself; wait for the booking form's Add members button."""
+    import remote
+    global T0, ADD_TAPPED
+    since_sessions('CAPTCHA screen open')
+    t_up = time.time()
+    dump('emulator-captcha-screen')
+    push(phase='captcha', session=label, msg='Type the CAPTCHA on the live emulator link')
+    log(f'CAPTCHA up for {label} on the live emulator. Waiting for Sham to type it there.')
+    add = d(resourceId=RID('tee_booking_member_add_button'))
+    while now() < deadline:
+        if add.exists:
+            T0 = time.time()
+            xy = ADD_XY or None
+            if xy:
+                d.click(*xy)
+            else:
+                add.click()
+            ADD_TAPPED = True
+            f = remote.first
+            rel = lambda k: f'{f[k] - t_up:.1f} s' if k in f else '-'
+            log(f'Letters accepted on the live emulator, Add members tapped ({T0 - t_up:.1f} s after the CAPTCHA came up).')
+            log(f'Live view timing from CAPTCHA up: first tap {rel("tap")}, first letter {rel("key")}, '
+                f'Enter {rel("enter")}, accepted {T0 - t_up:.1f} s')
+            return True
+        time.sleep(0.1)
+    return False
+
+
 # ---------- main ----------
 def main():
     t = now()
@@ -411,6 +457,8 @@ def main():
     if MODE == 'book' and t.strftime('%a') == 'Mon':
         log('Monday: no booking tonight (course closed on Mondays).'); push(phase='done', msg='No booking on Monday nights.'); return
     push(phase='starting', golf=golf, session='', msg='Starting the club app...')
+    if MODE == 'test' and os.environ.get('REMOTE') == '1':   # test only: live emulator view on a private link
+        start_remote()
     start_app()
     open_time = t.replace(hour=20, minute=30, second=0, microsecond=0) if MODE == 'book' else now()
     end = t.replace(hour=20, minute=45, second=0, microsecond=0) if MODE == 'book' else now() + timedelta(minutes=12)
@@ -477,7 +525,7 @@ def main():
             push(phase='error', msg='You already have a booking that day, so the app will not book another.'); return
         push(phase='error', msg='The app did not show the CAPTCHA. Please book by hand.'); return
     d.watcher.stop()   # from here every bit of CPU goes to the booking (pop-ups are switched off anyway)
-    if not captcha_loop(label, end):
+    if not (remote_loop(label, end) if REMOTE_ON else captcha_loop(label, end)):
         push(phase='error', msg='No letters typed by 8:45. Not booked.'); return
     push(phase='booking', msg='Letters accepted. Booking...')
     book_form(label)
