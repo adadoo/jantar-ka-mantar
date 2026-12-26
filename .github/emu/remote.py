@@ -107,17 +107,24 @@ def start(d, log):
         subprocess.run(['curl', '-sSL', '-o', cf,
                         'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64'], check=False)
         os.chmod(cf, 0o755)
-    pr = subprocess.Popen([cf, 'tunnel', '--no-autoupdate', '--url', f'http://127.0.0.1:{PORT}'],
-                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    url, until = None, time.time() + 40
-    while time.time() < until and url is None:
-        line = pr.stdout.readline()
-        if not line:
-            time.sleep(0.2); continue
-        m = re.search(r'https://[a-z0-9-]+\.trycloudflare\.com', line)
-        if m:
-            url = m.group(0)
+    logf = open('/tmp/cloudflared.log', 'w')
+    subprocess.Popen([cf, 'tunnel', '--no-autoupdate', '--metrics', '127.0.0.1:20241', '--url', f'http://127.0.0.1:{PORT}'],
+                     stdout=logf, stderr=subprocess.STDOUT)
+    url, until = None, time.time() + 60
+    import json, urllib.request
+    while time.time() < until and url is None:   # never block: ask cloudflared's own status page, and read its log file
+        time.sleep(1)
+        try:
+            h = json.loads(urllib.request.urlopen('http://127.0.0.1:20241/quicktunnel', timeout=2).read()).get('hostname')
+            if h:
+                url = 'https://' + h
+        except Exception:
+            pass
+        if url is None:
+            m = re.search(r'https://[a-z0-9-]+\.trycloudflare\.com', open('/tmp/cloudflared.log').read())
+            if m:
+                url = m.group(0)
     if url is None:
+        print(open('/tmp/cloudflared.log').read()[-2000:], flush=True)
         log('Live view: the tunnel did not start.', push_too=False); return None
-    threading.Thread(target=lambda: [None for _ in pr.stdout], daemon=True).start()   # keep reading so it never blocks
     return f'{url}/{TOKEN}/'
